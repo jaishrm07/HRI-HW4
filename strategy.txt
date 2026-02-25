@@ -1,0 +1,121 @@
+Strategy 1 (Both robots are controlled by us)
+Goal: maximize total blocks lifted while preventing arm collisions.
+
+Key idea:
+- Assign robots to different targets that are far apart in y.
+- Enforce a minimum safety distance between the two selected cubes.
+- If no safe pair exists, let only one robot act and make the other sit out.
+
+Parameters:
+- SAFE_DIST = 0.12  # meters, minimum target-to-target distance
+
+Pseudocode:
+1. Read all cube positions: pos[i].
+2. Build all valid pairs (i, j), i != j.
+3. For each pair:
+   - d = norm(pos[i] - pos[j])
+   - pair is safe if d >= SAFE_DIST
+   - pair score = d  (larger separation is safer)
+4. If at least one safe pair exists:
+   - choose (i, j) with highest score
+   - action1 = i, action2 = j
+5. Else:
+   - choose one cube (e.g., farthest from table center or easiest for robot 1)
+   - action1 = chosen cube
+   - action2 = -1
+
+Why this is valid:
+- It directly handles Task 1 and 1A by explicit safety-distance checking.
+- It balances efficiency (two robots when safe) and robustness (sit-out fallback).
+
+
+Strategy 2 (We control one robot, other robot is uniformly random)
+Goal: maximize team success under uncertainty from random teammate actions.
+
+Key idea:
+- Random teammate can choose any cube with probability 1 / n.
+- Choose a cube that is likely to keep large separation from teammate's possible pick.
+- Sit out if every option is too risky.
+
+Parameters:
+- SAFE_DIST = 0.12
+- RISK_WEIGHT = 1.0
+- SIT_OUT_THRESHOLD = 0.55
+
+Risk model:
+- For candidate cube i:
+  risk(i) = mean_j [ 1 if norm(pos[i] - pos[j]) < SAFE_DIST else 0 ]
+  (average chance of being too close to teammate's random target)
+
+Utility:
+- utility(i) = self_reach_score(i) - RISK_WEIGHT * risk(i)
+- self_reach_score(i) can be inverse distance to our base or a constant if all cubes are reachable.
+
+Pseudocode:
+1. Compute pos[i] for all cubes.
+2. For each cube i:
+   - compute risk(i)
+   - compute utility(i)
+3. Pick i* = argmax utility(i).
+4. If risk(i*) > SIT_OUT_THRESHOLD:
+   - action_ours = -1
+   else:
+   - action_ours = i*
+
+Why this is valid:
+- It is tailored to Task 2's random teammate behavior.
+- It optimizes expected team outcome, not just greedy single-robot reward.
+
+
+Strategy 3 (We control one robot, other robot is 50% closest-to-base + 50% random)
+Goal: coordinate with a partially predictable teammate.
+
+Key idea:
+- Predict teammate target distribution using the known policy.
+- Avoid high-probability teammate targets and nearby cubes.
+- Choose action with best expected value.
+
+Definitions:
+- Let c_near be the cube closest to teammate base.
+- Teammate distribution:
+  P(c_near) = 0.5 + 0.5 / n
+  P(j != c_near) = 0.5 / n
+
+Parameters:
+- SAFE_DIST = 0.12
+- RISK_WEIGHT = 1.2
+- SIT_OUT_THRESHOLD = 0.60
+
+Expected collision risk:
+- risk(i) = sum_j P_teammate(j) * [ 1 if norm(pos[i] - pos[j]) < SAFE_DIST else 0 ]
+
+Utility:
+- utility(i) = self_reach_score(i) - RISK_WEIGHT * risk(i)
+
+Pseudocode:
+1. Compute all pos[i].
+2. Find c_near from teammate base position.
+3. Build P_teammate(j) using the 50/50 policy.
+4. For each candidate i:
+   - compute risk(i) with weighted probabilities
+   - compute utility(i)
+5. Pick i* = argmax utility(i).
+6. If risk(i*) > SIT_OUT_THRESHOLD:
+   - action_ours = -1
+   else:
+   - action_ours = i*
+
+Why this is valid:
+- It directly uses Task 3's stated teammate behavior.
+- It should outperform Strategy 2 because it exploits extra predictability.
+
+
+Comparison plan (for assignment write-up)
+1. Run each strategy for multiple seeds (e.g., 20 runs x 10 rounds).
+2. Report:
+   - our score
+   - teammate score
+   - team score
+   - number of rounds with sit-out
+3. Compare Strategy 2 vs Strategy 3:
+   - expected result: Strategy 3 should have fewer conflicts and higher team score.
